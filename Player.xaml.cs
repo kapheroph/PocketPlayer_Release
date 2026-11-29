@@ -26,6 +26,7 @@ namespace PocketPlayer;
 public partial class Player : Window
 {
     private const int SeekPreviewCacheCapacity = 128;
+    private readonly LibVlcPlayback Video = new();
     private readonly DispatcherTimer faceOverlayTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Stopwatch idle = Stopwatch.StartNew();
@@ -150,8 +151,12 @@ public partial class Player : Window
         useFrameTimestampLookup = settings.UseFrameTimestampLookup;
         fallbackFrameRate = settings.FallbackFrameRate;
         faceModelPath = settings.FaceModelPath;
+        upscalerPath = settings.RealEsrganPath;
         TraceStartup("Initialising player XAML");
         InitializeComponent();
+        Loaded += RestoreWindowLayout;
+        InitializeToolbarIcons();
+        playbackFeedbackTimer.Tick += FadePlaybackFeedback;
         spanFaceOverlay.SizeChanged += (_, _) => DrawSpanFaces(force: true);
         var spanSurface = new Border { Background = Brushes.Black, Child = spanPicture, IsHitTestVisible = false };
         spanSurface.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = spanPicture });
@@ -179,6 +184,8 @@ public partial class Player : Window
             return;
 
         closing = true;
+        SaveWindowLayout(WindowLayoutPath);
+        HidePlaybackFeedback();
         ClosePlaylist();
         videoFaceCancellation?.Cancel();
         linkCancellation?.Cancel();
@@ -212,6 +219,8 @@ public partial class Player : Window
             await linkDownload;
         if (videoFaceTask != null)
             await videoFaceTask;
+        if (upscaleTask != null)
+            await upscaleTask;
         TraceStartup("Stopping LibVLC for window close");
         await Video.StopForCloseAsync();
         TraceStartup("LibVLC stopped; disposing video host");
@@ -233,6 +242,7 @@ public partial class Player : Window
         }
 
         ResetVideoFaceAnalysis();
+        HidePlaybackFeedback();
         HideSeekPreview();
         previewFrames.Clear();
         scrubbing = false;
@@ -244,7 +254,13 @@ public partial class Player : Window
         mediaAnalysis = new CancellationTokenSource();
         var token = mediaAnalysis.Token;
         StopSpanLoop(restorePlayback: false);
+        string previousPath = mediaPath;
         mediaPath = Path.GetFullPath(path);
+        if (!string.Equals(previousPath, mediaPath, StringComparison.OrdinalIgnoreCase))
+            lastUpscalePath = null;
+        OpenMediaPanel.Visibility = Visibility.Collapsed;
+        MediaName.Text = Path.GetFileName(mediaPath);
+        MediaName.Visibility = Visibility.Visible;
         playlistPanel?.SetCurrentFile(mediaPath);
         lastExportPath = null;
         RevealExport.Visibility = Visibility.Collapsed;
@@ -259,25 +275,26 @@ public partial class Player : Window
         ApplyPendingCrop();
         TraceStartup("Current input stopped");
         Video.IsMuted = true;
+        UpdateMuteIcon(true);
         MuteNotice.Visibility = Visibility.Collapsed;
         playing = false;
         ready = false;
         playlistPanel?.SetPlaybackState(ready, playing);
         UpdateVideoCover();
-        Play.Content = "Play";
+        UpdatePlayIcon();
         Mute.IsEnabled = false;
         WaveformButton.IsEnabled = false;
-        WaveformButton.Content = "Waveform";
         fullWaveform = null;
         Waveform.Source = null;
         Waveform.Visibility = Visibility.Collapsed;
+        UpdateWaveformIcon();
         Seek.IsEnabled = false;
         Seek.Value = 0;
         RefreshAnnotationCount();
-        Time.Text = "0:00.000 / 0:00.000";
+        Time.Text = DurationTime.Text = "0:00.000";
         FrameReadout.Visibility = Visibility.Collapsed;
         Status.Text = "Checking opening audio...";
-        Title = $"{Path.GetFileName(path)} - Pocket Player";
+        Title = $"{MediaName.Text} — PocketPlayer";
         ShowBar();
 
         AudioAnalysis.Opening opening;
@@ -302,9 +319,22 @@ public partial class Player : Window
         Mute.IsEnabled = true;
         Status.Text = "Opening...";
         TraceStartup("Starting LibVLC input");
+        AttachVideoSurface();
         Video.Open(mediaPath);
         SetPlaying(true);
         TraceStartup("LibVLC play request returned");
+    }
+
+    private void AttachVideoSurface()
+    {
+        if (PlaybackArea.Children.Contains(Video))
+            return;
+
+        // Keep the empty player on the WPF surface until LibVLC needs a native video window.
+        PlaybackArea.Children.Remove(VideoOverlay);
+        Video.Content = VideoOverlay;
+        PlaybackArea.Children.Add(Video);
+        PlaybackArea.UpdateLayout();
     }
 
     private void MediaReady()
@@ -356,6 +386,7 @@ public partial class Player : Window
     private void MediaError()
     {
         TraceStartup("LibVLC reported playback error");
+        HidePlaybackFeedback();
         StopSpanLoop(restorePlayback: false);
         cropTimer.Stop();
         ready = false;
@@ -381,7 +412,7 @@ public partial class Player : Window
             Status.Text = "";
         }
         UpdateVideoCover();
-        Play.Content = value ? "Pause" : "Play";
+        UpdatePlayIcon();
         if (spanFrames != null)
         {
             if (value) spanClock.Start();
@@ -445,7 +476,7 @@ public partial class Player : Window
             {
                 Width = itemWidth,
                 Height = isSpan ? 8 : 12,
-                Background = isSpan ? Brushes.Teal : Brushes.PaleTurquoise,
+                Background = isSpan ? Brushes.MediumPurple : Brushes.LightSteelBlue,
                 CornerRadius = new CornerRadius(2),
                 Cursor = Cursors.Hand,
                 ToolTip = annotation.ToString()
@@ -489,15 +520,22 @@ public partial class Player : Window
     private void ExportSpanClick(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = ExportSpan, Placement = PlacementMode.Top };
-        AddExportOption(menu, "PNG sequence (.zip)", SpanExport.Frames, Int32Rect.Empty);
-        AddExportOption(menu, "Video (.mp4)", SpanExport.Video, Int32Rect.Empty);
-        AddExportOption(menu, "Contact sheet (.png)", SpanExport.ContactSheet, Int32Rect.Empty);
-        if (!zoomCrop.IsEmpty)
+        if (loopSpan != null)
         {
-            AddExportOption(menu, "Zoomed PNG sequence (.zip)", SpanExport.Frames, zoomCrop);
-            AddExportOption(menu, "Zoomed video (.mp4)", SpanExport.Video, zoomCrop);
-            AddExportOption(menu, "Zoomed contact sheet (.png)", SpanExport.ContactSheet, zoomCrop);
+            AddExportOption(menu, "PNG sequence (.zip)", SpanExport.Frames, Int32Rect.Empty);
+            AddExportOption(menu, "Video (.mp4)", SpanExport.Video, Int32Rect.Empty);
+            AddExportOption(menu, "Contact sheet (.png)", SpanExport.ContactSheet, Int32Rect.Empty);
+            if (!zoomCrop.IsEmpty)
+            {
+                AddExportOption(menu, "Zoomed PNG sequence (.zip)", SpanExport.Frames, zoomCrop);
+                AddExportOption(menu, "Zoomed video (.mp4)", SpanExport.Video, zoomCrop);
+                AddExportOption(menu, "Zoomed contact sheet (.png)", SpanExport.ContactSheet, zoomCrop);
+            }
+            menu.Items.Add(new Separator());
         }
+        AddUpscaleOptions(menu, Int32Rect.Empty);
+        if (!zoomCrop.IsEmpty)
+            AddUpscaleOptions(menu, zoomCrop);
         ExportSpan.ContextMenu = menu;
         menu.IsOpen = true;
     }
@@ -640,7 +678,7 @@ public partial class Player : Window
         StopSpanLoop();
         loopSpan = annotation;
         Loop.IsChecked = true;
-        Loop.Content = "Loop span";
+        ToolbarIcons.Set(Loop, ToolbarIcons.Repeat, "Loop span");
         ExportSpan.Visibility = Visibility.Visible;
         ListenToSpan.Visibility = Visibility.Visible;
         FocusSpan.Visibility = Visibility.Visible;
@@ -648,7 +686,7 @@ public partial class Player : Window
         EditSpanBoundary.Visibility = Visibility.Visible;
         RefreshTimelineRange();
         DetectFaces.Visibility = Visibility.Visible;
-        Loop.ToolTip = $"Repeating {annotation}. Click to stop.";
+        Loop.ToolTip = $"Loop span: {annotation}. Click to stop.";
         if (zoomFactor > 1 || end - annotation.PositionMs > Ffmpeg.MaxBufferedSpanMs)
         {
             Video.ChangeSpan(annotation.PositionMs, end, play);
@@ -1020,14 +1058,14 @@ public partial class Player : Window
         spanPicture.Visibility = Visibility.Collapsed;
         Status.Text = "";
         loopSpan = null;
-        Loop.Content = "Loop";
+        ToolbarIcons.Set(Loop, ToolbarIcons.Repeat, "Loop");
         ExportSpan.Visibility = Visibility.Collapsed;
         ListenToSpan.Visibility = Visibility.Collapsed;
         FocusSpan.Visibility = Visibility.Collapsed;
         EditSpanBoundary.Visibility = Visibility.Collapsed;
         FocusSpan.IsChecked = false;
         RefreshTimelineRange();
-        Loop.ToolTip = "Repeat the current file";
+        Loop.ToolTip = "Loop (repeat the current file)";
         Loop.IsChecked = false;
         if (!restorePlayback)
             return;
@@ -1088,6 +1126,7 @@ public partial class Player : Window
             var editor = new AnnotationEditor(store, items, capturedStart ?? PlayheadMilliseconds(),
                 (long)Video.NaturalDuration.TimeSpan.TotalMilliseconds, capturedStart.HasValue, capturedEnd)
                 { Owner = this };
+            ApplyDialogTheme(editor);
             editor.ShowDialog();
             if (ready && !token.IsCancellationRequested)
             {
@@ -1116,6 +1155,9 @@ public partial class Player : Window
             ? Visibility.Visible : Visibility.Collapsed;
         AnalyseFaces.IsEnabled = ready && Seek.IsEnabled && Video.HasVideo;
         Snapshot.IsEnabled = ready && Video.HasVideo && !savingFrame;
+        ExportSpan.Content = loopSpan != null ? "Export span" : "Export video";
+        ExportSpan.Visibility = loopSpan != null || (ready && Video.HasVideo && Seek.IsEnabled)
+            ? Visibility.Visible : Visibility.Collapsed;
         ZoomSnapshot.Visibility = Snapshot.IsEnabled && !zoomCrop.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1252,7 +1294,8 @@ public partial class Player : Window
                 Seek.Value = DisplayPosition.TotalSeconds;
             updatingSeek = false;
             var position = scrubbing ? TimeSpan.FromSeconds(Seek.Value) : DisplayPosition;
-            Time.Text = $"{Format(position)} / {Format(Video.NaturalDuration.TimeSpan)}";
+            Time.Text = Format(position);
+            DurationTime.Text = Format(Video.NaturalDuration.TimeSpan);
         }
 
         UpdateFrameReadout();
@@ -1266,7 +1309,7 @@ public partial class Player : Window
             faceOverlayTimer.Stop();
             DrawSpanFaces();
         }
-        if (!playing || !ready || Controls.IsMouseOver || Controls.IsMouseCaptureWithin)
+        if (compact || !playing || !ready || upscaleCancellation != null || Controls.IsMouseOver || Controls.IsMouseCaptureWithin)
             return;
 
         if (fullscreen)
@@ -1431,7 +1474,7 @@ public partial class Player : Window
 
         if (scrubbing)
         {
-            Time.Text = $"{Format(TimeSpan.FromSeconds(e.NewValue))} / {Format(TimeSpan.FromSeconds(MediaDurationSeconds))}";
+            Time.Text = Format(TimeSpan.FromSeconds(e.NewValue));
             RequestSeekPreview(e.NewValue);
             if (!playing && FocusSpan.IsChecked == true && spanFrames != null)
                 SeekTimelinePosition(e.NewValue);
@@ -1709,18 +1752,37 @@ public partial class Player : Window
         return Math.Abs(first - second) <= Math.Max(0.2, 16 * secondsPerPixel);
     }
 
+    private void VolumeWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!Volume.IsEnabled || e.Delta == 0)
+            return;
+
+        const double deltaPerNotch = 120;
+        double change = Volume.SmallChange * e.Delta / deltaPerNotch;
+        Volume.SetCurrentValue(Slider.ValueProperty, Math.Clamp(Volume.Value + change, Volume.Minimum, Volume.Maximum));
+        e.Handled = true;
+    }
+
     private void VolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (Video != null) Video.Volume = e.NewValue;
+        Video.Volume = e.NewValue;
+        if (ready)
+            ShowVolumeFeedback(e.NewValue);
     }
 
     private void SetMuted(bool muted, string reason = null)
     {
         Video.IsMuted = muted;
-        Mute.Content = muted ? "Unmute" : "Mute";
-        Mute.ToolTip = reason ?? (muted ? "Restore the current volume" : "Mute audio");
+        UpdateMuteIcon(muted, reason);
         MuteNotice.Text = reason ?? "";
         MuteNotice.Visibility = muted && reason != null ? Visibility.Visible : Visibility.Collapsed;
+        if (ready && reason == null)
+        {
+            if (muted)
+                ShowPlaybackFeedback("Muted");
+            else
+                ShowVolumeFeedback(Volume.Value);
+        }
     }
 
     private void MuteClick(object sender, RoutedEventArgs e) => SetMuted(!Video.IsMuted);
@@ -1734,14 +1796,13 @@ public partial class Player : Window
         {
             bool visible = Waveform.Visibility == Visibility.Visible;
             Waveform.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-            WaveformButton.Content = visible ? "Waveform" : "Hide waveform";
+            UpdateWaveformIcon();
             return;
         }
 
         var token = mediaAnalysis.Token;
         WaveformButton.IsEnabled = false;
-        WaveformButton.ToolTip = null;
-        WaveformButton.Content = "Analysing...";
+        UpdateWaveformIcon("Analysing waveform…");
         try
         {
             byte[] bytes = await AudioAnalysis.ReadWaveformAsync(mediaPath, Video.NaturalDuration.TimeSpan, token);
@@ -1757,15 +1818,14 @@ public partial class Player : Window
             fullWaveform = bitmap;
             RefreshWaveformRange();
             Waveform.Visibility = Visibility.Visible;
-            WaveformButton.Content = "Hide waveform";
+            UpdateWaveformIcon();
         }
         catch (Exception error) when (error is IOException or Win32Exception or
             UnauthorizedAccessException or OperationCanceledException or FormatException or NotSupportedException)
         {
             if (!token.IsCancellationRequested)
             {
-                WaveformButton.Content = "Waveform";
-                WaveformButton.ToolTip = "Waveform unavailable. Check that FFmpeg is installed and the file has audio.";
+                UpdateWaveformIcon("Waveform unavailable. Check that FFmpeg is installed and the file has audio.");
             }
         }
         finally
@@ -1792,6 +1852,7 @@ public partial class Player : Window
         if (dropSource == null)
             return;
 
+        ApplyNativeCaption(dropSource.Handle);
         dropSource.AddHook(HandleShellDrop);
         TraceStartup("Registering Explorer drops");
         DragAcceptFiles(dropSource.Handle, true);
@@ -2060,6 +2121,9 @@ public partial class Player : Window
 
     private void ToggleControls()
     {
+        if (compact)
+            return;
+
         controlsManuallyHidden = !controlsManuallyHidden;
         if (!controlsManuallyHidden)
         {
@@ -2076,8 +2140,11 @@ public partial class Player : Window
 
     private void ShowBar()
     {
-        if (controlsManuallyHidden)
+        if (controlsManuallyHidden && !compact)
+        {
+            Controls.Visibility = Visibility.Hidden;
             return;
+        }
 
         idle.Restart();
         fading = false;
@@ -2085,37 +2152,41 @@ public partial class Player : Window
         Controls.Visibility = Visibility.Visible;
     }
 
+    private static string SettingsPath => Path.Combine(AppContext.BaseDirectory, "settings.json");
+
     private static (TimeSpan FadeDelay, double StartupVolume, PlayerShortcuts Shortcuts,
-        bool UseFrameTimestampLookup, double FallbackFrameRate, string FaceModelPath) LoadSettings()
+        bool UseFrameTimestampLookup, double FallbackFrameRate, string FaceModelPath, string RealEsrganPath) LoadSettings()
     {
         const double defaultFadeSeconds = 3;
         const double defaultVolumePercent = 10;
         const double defaultFrameRate = 30;
-        var path = Path.Combine(AppContext.BaseDirectory, "settings.json");
-
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(File.ReadAllText(SettingsPath));
             var root = document.RootElement;
             double seconds = ReadNumber(root, "fullscreenFadeDelaySeconds", defaultFadeSeconds, 3600);
             double percent = ReadNumber(root, "startupVolumePercent", defaultVolumePercent, 100);
             bool lookup = root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("useFrameTimestampLookup", out var enabled) || enabled.ValueKind != JsonValueKind.False;
             double frameRate = ReadNumber(root, "fallbackFrameRate", defaultFrameRate, 1000);
-            string modelPath = root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("faceModelPath", out var model) && model.ValueKind == JsonValueKind.String
-                ? model.GetString()?.Trim() : null;
-            if (!string.IsNullOrEmpty(modelPath))
-                modelPath = Path.Combine(AppContext.BaseDirectory, Environment.ExpandEnvironmentVariables(modelPath));
-
             return (TimeSpan.FromSeconds(seconds), percent / 100, PlayerShortcuts.Read(root),
-                lookup, frameRate >= 1 ? frameRate : defaultFrameRate, modelPath);
+                lookup, frameRate >= 1 ? frameRate : defaultFrameRate, ReadSettingsPath(root, "faceModelPath"),
+                ReadSettingsPath(root, RealEsrganPathSetting));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             return (TimeSpan.FromSeconds(defaultFadeSeconds), defaultVolumePercent / 100,
-                PlayerShortcuts.Read(default), true, defaultFrameRate, null);
+                PlayerShortcuts.Read(default), true, defaultFrameRate, null, null);
         }
+    }
+
+    private static string ReadSettingsPath(JsonElement root, string name)
+    {
+        string path = root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()?.Trim() : null;
+        return string.IsNullOrEmpty(path) ? null :
+            Path.Combine(AppContext.BaseDirectory, Environment.ExpandEnvironmentVariables(path));
     }
 
     private static double ReadNumber(JsonElement root, string name, double fallback, double max)
@@ -2132,7 +2203,7 @@ public partial class Player : Window
 
     private void LeaveVideo(object sender, MouseEventArgs e)
     {
-        if (!fullscreen && playing && ready && !Controls.IsKeyboardFocusWithin &&
+        if (!compact && !fullscreen && playing && ready && upscaleCancellation == null && !Controls.IsKeyboardFocusWithin &&
             !Controls.IsMouseCaptureWithin)
             Controls.Visibility = Visibility.Hidden;
     }
@@ -2141,8 +2212,12 @@ public partial class Player : Window
 
     private void ToggleFullscreen()
     {
+        if (compact)
+            ToggleCompact();
+
         if (!fullscreen)
         {
+            windowedPlacement = CapturePlacement(this);
             previousState = WindowState;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
@@ -2151,8 +2226,10 @@ public partial class Player : Window
         {
             WindowStyle = WindowStyle.SingleBorderWindow;
             WindowState = previousState;
+            ApplyNativeCaption(dropSource?.Handle ?? IntPtr.Zero);
         }
         fullscreen = !fullscreen;
+        UpdateFullscreenIcon();
         ShowBar();
     }
 
@@ -2278,7 +2355,10 @@ public partial class Player : Window
         if (spanFrames != null || spanDecode != null)
             StopSpanLoop();
         if (ready && Seek.IsEnabled)
+        {
             Video.Position = TimeSpan.FromSeconds(Math.Clamp(Video.Position.TotalSeconds + seconds, 0, MediaDurationSeconds));
+            ShowPlaybackFeedback(seconds < 0 ? $"Back {-seconds:0.#} s" : $"Forward {seconds:0.#} s");
+        }
     }
 
     private void JumpToSpanStart()
@@ -2307,7 +2387,7 @@ public partial class Player : Window
         var token = mediaAnalysis.Token;
         double duration = MediaDurationSeconds;
         var input = new TextBox { Text = Format(DisplayPosition), Margin = new Thickness(0, 8, 0, 4) };
-        var error = new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap };
+        var error = new TextBlock { Foreground = Brushes.LightSalmon, TextWrapping = TextWrapping.Wrap };
         var jump = new Button { Content = "Jump", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
         var buttons = new StackPanel
@@ -2330,6 +2410,7 @@ public partial class Player : Window
             ShowInTaskbar = false
         };
         double seconds = 0;
+        ApplyDialogTheme(dialog);
         jump.Click += (_, _) =>
         {
             if (!TryParseTimestamp(input.Text, out seconds) || seconds >= duration)
@@ -2348,14 +2429,22 @@ public partial class Player : Window
         if (dialog.ShowDialog() != true || token.IsCancellationRequested || !ready)
             return;
 
+        JumpToPausedPosition(TimeSpan.FromSeconds(seconds));
+    }
+
+    private void JumpToPausedPosition(TimeSpan position, bool alignToFrame = false)
+    {
         HideSeekPreview();
         SetPlaying(false);
         spanEdgeDirection = 0;
-        if (loopSpan?.EndMs is long end &&
-            (spanDecode != null || seconds * 1000 < loopSpan.PositionMs || seconds * 1000 >= end))
-            StopSpanLoop(destination: TimeSpan.FromSeconds(seconds));
+        bool leaveSpan = loopSpan?.EndMs is long end &&
+            (spanDecode != null || position.TotalMilliseconds < loopSpan.PositionMs || position.TotalMilliseconds >= end);
+        var seek = alignToFrame && (spanFrames == null || leaveSpan)
+            ? TimeSpan.FromMilliseconds(Math.Ceiling(position.TotalMilliseconds)) : position;
+        if (leaveSpan)
+            StopSpanLoop(destination: seek);
         else
-            SeekTimelinePosition(seconds, withinSpan: loopSpan != null);
+            SeekTimelinePosition(seek.TotalSeconds, withinSpan: loopSpan != null);
         VideoOverlay.Focus();
     }
 
@@ -2446,7 +2535,7 @@ public partial class Player : Window
         };
         string bindings = string.Join(Environment.NewLine, active.Where(binding => binding.Key != Key.None)
             .Select(binding => $"{new KeyConverter().ConvertToString(binding.Key)}   {binding.Action}"));
-        string commands = "Ctrl+O   Open media\nCtrl+V   Paste media link\nCtrl+Shift+V   Download queue\nCtrl+G   Jump to timestamp\nCtrl+Shift+C   Copy timestamp\nF1   Shortcut guide";
+        string commands = "Ctrl+K   Search commands\nCtrl+M   Toggle compact player\nCtrl+Shift+U   Compare upscale\nCtrl+O   Open media\nCtrl+V   Paste media link\nCtrl+Shift+V   Download queue\nCtrl+G   Jump to timestamp\nCtrl+Shift+C   Copy timestamp\nF1   Shortcut guide";
         MessageBox.Show(this, bindings + Environment.NewLine + Environment.NewLine + commands,
             "Keyboard shortcuts", MessageBoxButton.OK);
         VideoOverlay.Focus();
@@ -2460,7 +2549,8 @@ public partial class Player : Window
             return;
         }
 
-        if (playlistPanel?.IsKeyboardFocusWithin == true)
+        HandlePlayerToolKey(sender, e);
+        if (e.Handled || playlistPanel?.IsKeyboardFocusWithin == true)
             return;
 
         ShowBar();

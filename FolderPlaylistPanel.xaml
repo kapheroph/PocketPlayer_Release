@@ -19,13 +19,10 @@
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
         <WrapPanel Margin="0,0,0,5">
-          <Button x:Name="PreviousButton" Content="Previous" Click="PreviousClick" IsEnabled="False"
-                  ToolTip="Play the previous file"/>
-          <Button x:Name="PlaybackButton" Content="Play" Click="PlaybackClick" MinWidth="49" IsEnabled="False"/>
-          <Button x:Name="NextButton" Content="Next" Click="NextClick" IsEnabled="False"
-                  ToolTip="Play the next file"/>
-          <Button x:Name="StopButton" Content="Stop" Click="StopClick" IsEnabled="False"
-                  ToolTip="Pause and return to the start"/>
+          <Button x:Name="PreviousButton" Click="PreviousClick" IsEnabled="False"/>
+          <Button x:Name="PlaybackButton" Click="PlaybackClick" IsEnabled="False"/>
+          <Button x:Name="NextButton" Click="NextClick" IsEnabled="False"/>
+          <Button x:Name="StopButton" Click="StopClick" IsEnabled="False"/>
         </WrapPanel>
         <TextBlock x:Name="Current" TextTrimming="CharacterEllipsis" Foreground="#B8FFF2"/>
         <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#CFDCE9"/>

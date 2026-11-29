@@ -322,6 +322,7 @@ public partial class Player
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
         };
         accept.Click += (_, _) => dialog.DialogResult = true;
+        ApplyDialogTheme(dialog);
         list.MouseDoubleClick += (_, e) =>
         {
             if (ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) is ListBoxItem)
@@ -330,3 +331,4 @@ public partial class Player
         return dialog.ShowDialog() == true ? list.SelectedIndex : -1;
     }
 }
+

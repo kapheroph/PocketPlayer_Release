@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace PocketPlayer;
@@ -52,7 +53,7 @@ public partial class Player
         var speechActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 6) };
         var transcribe = new Button { Content = "Transcribe", Padding = play.Padding };
         var translate = new Button { Content = "Translate to English", Padding = play.Padding, Margin = stop.Margin };
-        var setup = new Button { Content = "Whisper setup.", Padding = play.Padding, Margin = stop.Margin };
+        var setup = new Button { Content = "Whisper setup…", Padding = play.Padding, Margin = stop.Margin };
         speechActions.Children.Add(transcribe);
         speechActions.Children.Add(translate);
         speechActions.Children.Add(setup);
@@ -67,17 +68,50 @@ public partial class Player
         transcriptLabel.Target = transcript;
         panel.Children.Add(transcriptLabel);
         panel.Children.Add(transcript);
+        var loopLine = new CheckBox { Content = "Loop this line", Margin = new Thickness(0, 8, 0, 5) };
+        var cueRows = new StackPanel();
+        var cueScroll = new ScrollViewer
+        {
+            Content = cueRows, MaxHeight = 145, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+        };
+        var cuePanel = new StackPanel { Visibility = Visibility.Collapsed };
+        cuePanel.Children.Add(loopLine);
+        cuePanel.Children.Add(cueScroll);
+        panel.Children.Add(cuePanel);
 
         var dialog = new Window
         {
-            Owner = this, Title = "Listen to span", Content = panel, Width = 440,
+            Owner = this, Title = "Listen to span", Content = new ScrollViewer
+            {
+                Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            },
+            Width = 455,
             SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 32),
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
         };
+        ApplyDialogTheme(dialog);
         Task rendering = Task.CompletedTask;
         CancellationTokenSource preparation = null;
         SpanSpeech speechEngine = SpanSpeech.Load();
         string currentFile = null;
+        string speechFile = null;
+        SpanSpeech.Cue activeCue = null;
+        bool previewOpened = false;
+        var cueTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+        cueTimer.Tick += (_, _) =>
+        {
+            if (activeCue != null && preview.Position >= activeCue.End)
+                FinishCue();
+        };
+        preview.MediaOpened += (_, _) =>
+        {
+            previewOpened = true;
+            if (activeCue != null)
+                PlayCue();
+        };
         play.Click += (_, _) => rendering = ApplyAsync();
         setup.Click += (_, _) => ConfigureWhisper();
         transcribe.Click += (_, _) => StartSpeech(translateToEnglish: false);
@@ -106,17 +140,23 @@ public partial class Player
         stop.Click += (_, _) =>
         {
             preparation?.Cancel();
-            preview.Close();
+            ClosePreview();
             stop.IsEnabled = false;
             feedback.Text = "Stopped.";
         };
         preview.MediaEnded += (_, _) =>
         {
+            if (activeCue != null)
+            {
+                FinishCue();
+                return;
+            }
             stop.IsEnabled = false;
             feedback.Text = "Finished. Adjust the sliders and listen again.";
         };
         preview.MediaFailed += (_, _) =>
         {
+            ClosePreview();
             stop.IsEnabled = false;
             feedback.Text = "Windows could not play the preview audio.";
         };
@@ -128,13 +168,93 @@ public partial class Player
         finally
         {
             lifetime.Cancel();
-            preview.Close();
+            ClosePreview();
             await rendering;
             try { Directory.Delete(folder, recursive: true); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             if (!closing)
                 VideoOverlay.Focus();
+        }
+
+        void ClosePreview()
+        {
+            cueTimer.Stop();
+            activeCue = null;
+            previewOpened = false;
+            preview.Close();
+        }
+
+        void ListenToCue(SpanSpeech.Cue cue)
+        {
+            if (speechFile == null || preparation != null || lifetime.IsCancellationRequested)
+                return;
+
+            cueTimer.Stop();
+            var uri = new Uri(speechFile);
+            bool alreadyOpen = previewOpened && preview.Source == uri;
+            if (!alreadyOpen)
+                ClosePreview();
+            activeCue = cue;
+            spanEdgeDirection = 0;
+            SeekTimelinePosition((start + cue.Start.TotalMilliseconds) / 1000, withinSpan: true);
+            stop.IsEnabled = true;
+            if (alreadyOpen)
+                PlayCue();
+            else
+                preview.Open(uri);
+        }
+
+        void PlayCue()
+        {
+            preview.Position = activeCue.Start;
+            preview.Play();
+            cueTimer.Start();
+            feedback.Text = $"Playing the line at {Format(TimeSpan.FromMilliseconds(start) + activeCue.Start)}.";
+        }
+
+        void FinishCue()
+        {
+            if (loopLine.IsChecked == true)
+            {
+                PlayCue();
+                return;
+            }
+            cueTimer.Stop();
+            activeCue = null;
+            preview.Pause();
+            stop.IsEnabled = false;
+            feedback.Text = "Line finished.";
+        }
+
+        void ShowCues(SpanSpeech.Result result, string output)
+        {
+            transcript.Text = result.Text;
+            var length = TimeSpan.FromMilliseconds(end - start);
+            foreach (var cue in result.Cues)
+            {
+                if (cue.Start >= length)
+                    continue;
+                var bounded = cue.End <= length ? cue : cue with { End = length };
+                var row = new Button
+                {
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Content = new TextBlock
+                    {
+                        Text = $"{Format(TimeSpan.FromMilliseconds(start) + cue.Start)}  {cue.Text}",
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                row.Click += (_, _) => ListenToCue(bounded);
+                cueRows.Children.Add(row);
+            }
+            if (cueRows.Children.Count > 0)
+            {
+                speechFile = output;
+                cuePanel.Visibility = Visibility.Visible;
+            }
+            feedback.Text = result.Text.Length == 0 ? "Whisper returned an empty result."
+                : speechFile != null ? "Select a line to listen." : "Finished. Select the text to copy it.";
         }
 
         void ConfigureWhisper()
@@ -194,13 +314,16 @@ public partial class Player
         {
             play.IsEnabled = export.IsEnabled = transcribe.IsEnabled = translate.IsEnabled = setup.IsEnabled = false;
             stop.IsEnabled = true;
-            preview.Close();
+            ClosePreview();
+            cuePanel.IsEnabled = false;
             if (speech != null)
             {
                 transcript.Clear();
                 transcriptLabel.Content = translateToEnglish ? "English translation" : "Transcript";
+                cueRows.Children.Clear();
+                cuePanel.Visibility = Visibility.Collapsed;
             }
-            feedback.Text = destination == null ? "Preparing audio." : "Exporting audio.";
+            feedback.Text = destination == null ? "Preparing audio." : "Exporting audio…";
             using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             preparation = request;
             var token = request.Token;
@@ -212,6 +335,13 @@ public partial class Player
             {
                 if (destination == null)
                     Directory.CreateDirectory(folder);
+                if (speech != null && speechFile is string oldSpeech)
+                {
+                    speechFile = null;
+                    try { File.Delete(oldSpeech); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
                 if (currentFile != null)
                 {
                     try { File.Delete(currentFile); }
@@ -240,10 +370,9 @@ public partial class Player
                 if (speech != null)
                 {
                     feedback.Text = translateToEnglish ? "Whisper is translating the span." : "Whisper is transcribing the span.";
-                    string words = await Task.Run(() => speech.RunAsync(output, translateToEnglish, token), token);
+                    var spoken = await Task.Run(() => speech.RunAsync(output, translateToEnglish, token), token);
                     token.ThrowIfCancellationRequested();
-                    transcript.Text = words;
-                    feedback.Text = words.Length == 0 ? "Whisper returned an empty result." : "Finished. Select the text to copy it.";
+                    ShowCues(spoken, output);
                     stop.IsEnabled = false;
                 }
                 else if (destination != null)
@@ -271,13 +400,14 @@ public partial class Player
             }
             finally
             {
-                if (currentFile != output)
+                if (currentFile != output && speechFile != output)
                 {
                     try { File.Delete(output); }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
                 preparation = null;
+                cuePanel.IsEnabled = true;
                 play.IsEnabled = export.IsEnabled = transcribe.IsEnabled = translate.IsEnabled = setup.IsEnabled = true;
             }
         }

@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,10 +49,14 @@ internal sealed record SpanSpeech(string Executable, string Model)
         }
     }
 
-    public async Task<string> RunAsync(string audio, bool translateToEnglish, CancellationToken token)
+    internal sealed record Cue(TimeSpan Start, TimeSpan End, string Text);
+    internal sealed record Result(string Text, IReadOnlyList<Cue> Cues);
+
+    public async Task<Result> RunAsync(string audio, bool translateToEnglish, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string result = Path.ChangeExtension(audio, ".txt");
+        string subtitles = Path.ChangeExtension(audio, ".srt");
         var start = new ProcessStartInfo(Executable)
         {
             WorkingDirectory = Path.GetDirectoryName(audio),
@@ -59,7 +67,7 @@ internal sealed record SpanSpeech(string Executable, string Model)
         };
         foreach (string argument in new[]
         {
-            "-m", Model, "-f", audio, "-l", "auto", "-ng", "-otxt", "-of", Path.ChangeExtension(result, null)
+            "-m", Model, "-f", audio, "-l", "auto", "-ng", "-otxt", "-osrt", "-of", Path.ChangeExtension(result, null)
         })
             start.ArgumentList.Add(argument);
         if (translateToEnglish)
@@ -88,7 +96,10 @@ internal sealed record SpanSpeech(string Executable, string Model)
             if (process.ExitCode != 0 || !File.Exists(result))
                 throw new IOException("Whisper could not process the audio. Check the CLI folder and model in Whisper setup.");
 
-            return (await File.ReadAllTextAsync(result, token).ConfigureAwait(false)).Trim();
+            string words = (await File.ReadAllTextAsync(result, token).ConfigureAwait(false)).Trim();
+            string srt = File.Exists(subtitles)
+                ? await File.ReadAllTextAsync(subtitles, token).ConfigureAwait(false) : "";
+            return new Result(words, ParseCues(srt));
         }
         catch (Win32Exception error)
         {
@@ -96,9 +107,33 @@ internal sealed record SpanSpeech(string Executable, string Model)
         }
         finally
         {
-            try { File.Delete(result); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            foreach (string path in new[] { result, subtitles })
+            {
+                try { File.Delete(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
+    }
+
+    internal static Cue[] ParseCues(string srt)
+    {
+        var cues = new List<Cue>();
+        foreach (string block in Regex.Split(srt.ReplaceLineEndings("\n").Trim(), @"\n[ \t]*\n"))
+        {
+            var lines = block.Split('\n');
+            if (lines.Length < 3)
+                continue;
+            string[] bounds = lines[1].Split("-->", StringSplitOptions.TrimEntries);
+            const string format = @"hh\:mm\:ss\,fff";
+            if (bounds.Length != 2 ||
+                !TimeSpan.TryParseExact(bounds[0], format, CultureInfo.InvariantCulture, out var start) ||
+                !TimeSpan.TryParseExact(bounds[1], format, CultureInfo.InvariantCulture, out var end) || end <= start)
+                continue;
+            string text = string.Join(" ", lines.Skip(2).Select(line => line.Trim())).Trim();
+            if (text.Length > 0)
+                cues.Add(new Cue(start, end, text));
+        }
+        return cues.ToArray();
     }
 }

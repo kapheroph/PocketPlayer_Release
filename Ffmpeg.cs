@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 
 namespace PocketPlayer;
 
-internal static class Ffmpeg
+internal static partial class Ffmpeg
 {
     public static Task SaveFrameAsync(string source, TimeSpan position, string destination,
         CancellationToken cancellation, Int32Rect crop = default)
@@ -74,12 +74,16 @@ internal static class Ffmpeg
         }
     }
 
-    public static async Task<byte[]> ReadPreviewAsync(string source, double seconds, CancellationToken cancellation)
+    public static async Task<byte[]> ReadPreviewAsync(string source, double seconds, CancellationToken cancellation,
+        bool indexedFrame = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(4));
         var token = timeout.Token;
-        string timestamp = seconds.ToString("0.###", CultureInfo.InvariantCulture);
+        // FFprobe prints rounded microseconds. Seek just before the indexed frame to include it.
+        string timestamp = indexedFrame
+            ? Math.Max(0, seconds - 0.000002).ToString("0.000000", CultureInfo.InvariantCulture)
+            : seconds.ToString("0.###", CultureInfo.InvariantCulture);
         var result = await RunToolAsync("ffmpeg.exe", token, ReadPreviewOutputAsync,
             ["-nostdin", "-v", "error", "-ss", timestamp, "-i", source,
             "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=200:112:force_original_aspect_ratio=decrease",
@@ -403,6 +407,13 @@ internal static class Ffmpeg
         foreach (string arg in args)
             start.ArgumentList.Add(arg);
 
+        return await RunProcessAsync(start, token, readOutput, emptyOutput).ConfigureAwait(false);
+    }
+
+    private static async Task<(int ExitCode, string Log, T Output)> RunProcessAsync<T>(
+        ProcessStartInfo start, CancellationToken token, Func<Process, Task<T>> readOutput, T emptyOutput)
+    {
+        token.ThrowIfCancellationRequested();
         using var process = Process.Start(start);
         var log = process.StandardError.ReadToEndAsync();
         var output = readOutput != null ? readOutput(process) : Task.FromResult(emptyOutput);

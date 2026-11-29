@@ -18,20 +18,36 @@ public partial class SpanOcrWindow : Window
     private readonly long end;
     private readonly long position;
     private readonly CancellationToken mediaToken;
+    private readonly BitmapSource stillFrame;
+    private readonly TimeSpan stillPosition;
     private CancellationTokenSource scan;
     private bool closed;
     private Rect crop = new(0.50, 0.65, 0.50, 0.35);
     private Point? dragStart;
 
-    internal SpanOcrWindow(string source, long start, long end, long position, CancellationToken mediaToken)
+    private SpanOcrWindow(CancellationToken mediaToken)
+    {
+        this.mediaToken = mediaToken;
+        InitializeComponent();
+    }
+
+    internal SpanOcrWindow(string source, long start, long end, long position, CancellationToken mediaToken) : this(mediaToken)
     {
         this.source = source;
         this.start = start;
         this.end = end;
         this.position = position;
-        this.mediaToken = mediaToken;
-        InitializeComponent();
         Loaded += LoadFrame;
+    }
+
+    internal SpanOcrWindow(BitmapSource frame, TimeSpan position, CancellationToken mediaToken) : this(mediaToken)
+    {
+        stillFrame = frame;
+        stillPosition = position;
+        Title = "Read text in frame";
+        Frame.Source = frame;
+        SetCrop(new Rect(0, 0, 1, 1));
+        Scan.IsEnabled = true;
     }
 
     protected override void OnClosed(EventArgs e)
@@ -44,7 +60,7 @@ public partial class SpanOcrWindow : Window
     private async void LoadFrame(object sender, RoutedEventArgs e)
     {
         Loaded -= LoadFrame;
-        Feedback.Text = "Loading the video frame.";
+        Feedback.Text = "Loading the video frame…";
         using var request = CancellationTokenSource.CreateLinkedTokenSource(mediaToken);
         scan = request;
         var token = request.Token;
@@ -97,7 +113,7 @@ public partial class SpanOcrWindow : Window
         Views.SelectedIndex = 0;
         ResultsTab.IsEnabled = false;
         Results.ItemsSource = null;
-        Feedback.Text = "Preparing OCR.";
+        Feedback.Text = "Preparing OCR…";
         using var request = CancellationTokenSource.CreateLinkedTokenSource(mediaToken);
         scan = request;
         var token = request.Token;
@@ -105,13 +121,14 @@ public partial class SpanOcrWindow : Window
         var progress = new Progress<(int Current, int Total)>(step =>
         {
             if (!closed && scan == request && !token.IsCancellationRequested)
-                Feedback.Text = $"Reading frame {step.Current} of {step.Total}.";
+                Feedback.Text = $"Reading frame {step.Current} of {step.Total}…";
         });
 
         try
         {
-            var readings = await Task.Run(() => SpanOcr.ScanAsync(
-                engine, source, start, end, selection, language, progress, token), token);
+            SpanOcr.Reading[] readings = stillFrame != null
+                ? [await Task.Run(() => SpanOcr.ReadFrameAsync(engine, stillFrame, selection, stillPosition, language, token), token)]
+                : await Task.Run(() => SpanOcr.ScanAsync(engine, source, start, end, selection, language, progress, token), token);
             if (closed)
                 return;
             token.ThrowIfCancellationRequested();
@@ -119,7 +136,8 @@ public partial class SpanOcrWindow : Window
             ResultsTab.IsEnabled = true;
             Views.SelectedItem = ResultsTab;
             int matches = readings.Count(reading => reading.Text.Length > 0);
-            Feedback.Text = matches == 0 ? "No text recognized." : $"Text found in {matches} of {readings.Length} sampled frames.";
+            Feedback.Text = matches == 0 ? "No text recognized." : stillFrame != null ? "Text found."
+                : $"Text found in {matches} of {readings.Length} sampled frames.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

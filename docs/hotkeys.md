@@ -26,6 +26,11 @@ Press **F1** in the main player to see the bindings active in your build. These 
 | Key | Action |
 | --- | --- |
 | F1 | Open the keyboard shortcut guide |
+| Ctrl+K | Search and run commands |
+| Ctrl+M | Toggle the compact always-on-top player |
+| Ctrl+Shift+U | Compare the current frame with an upscaled export |
+| A / D (in the comparison window) | Step both versions one frame back or forward |
+| C (in the comparison window) | Switch between the original and upscale |
 | Ctrl+O | Open a local file |
 | Ctrl+V | Download and open the copied media link from the main player |
 | Ctrl+Shift+V | Open the session download queue |

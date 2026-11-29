@@ -1,0 +1,44 @@
+<Window x:Class="PocketPlayer.CommandMenu"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Commands" Width="480" Height="400" MinWidth="320" MinHeight="260"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+        PreviewKeyDown="HandleKeys">
+  <Grid Margin="16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="Search commands" Margin="0,0,0,6"/>
+    <TextBox x:Name="Search" Grid.Row="1" Margin="0,0,0,8"
+             AutomationProperties.Name="Search commands" TextChanged="FilterCommands"/>
+    <ListBox x:Name="Results" Grid.Row="2" AutomationProperties.Name="Matching commands"
+             MouseDoubleClick="RunClickedCommand" SelectionChanged="UpdateRunButton"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+             IsTextSearchEnabled="False">
+      <ListBox.ItemContainerStyle>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="Padding" Value="8,6"/>
+          <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+        </Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Shortcut}" Margin="12,0,0,0"
+                       Foreground="{DynamicResource SubtleText}"/>
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="EmptyResults" Grid.Row="2" Text="No matching commands"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               Foreground="{DynamicResource SubtleText}" IsHitTestVisible="False" Visibility="Collapsed"/>
+    <Button x:Name="Run" Grid.Row="3" Content="Run" HorizontalAlignment="Right" MinWidth="72"
+            Margin="0,10,0,0" Click="RunSelectedCommand" IsDefault="True"/>
+  </Grid>
+</Window>

@@ -3,12 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Read text in span" Width="790" Height="600" MinWidth="560" MinHeight="390"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
-  <Window.Resources>
-    <Style x:Key="Action" TargetType="Button">
-      <Setter Property="Padding" Value="10,5"/>
-      <Setter Property="Margin" Value="0,0,6,0"/>
-    </Style>
-  </Window.Resources>
   <Grid Margin="12">
     <Grid.RowDefinitions>
       <RowDefinition Height="*"/>
@@ -18,9 +12,9 @@
       <TabItem Header="Crop">
         <DockPanel Margin="8">
           <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <Button Content="Lower left" Style="{StaticResource Action}" Click="LowerLeftClick"/>
-            <Button Content="Lower right" Style="{StaticResource Action}" Click="LowerRightClick"/>
-            <Button Content="Upper right" Style="{StaticResource Action}" Click="UpperRightClick"/>
+            <Button Content="Lower left" Click="LowerLeftClick"/>
+            <Button Content="Lower right" Click="LowerRightClick"/>
+            <Button Content="Upper right" Click="UpperRightClick"/>
             <TextBlock Text="Or drag a box on the frame" VerticalAlignment="Center" Margin="6,0,0,0"/>
           </WrapPanel>
           <Grid Background="#101318" ClipToBounds="True">
@@ -69,9 +63,9 @@
         <Label Content="Language" Target="{Binding ElementName=LanguageCode}" VerticalAlignment="Center"/>
         <TextBox x:Name="LanguageCode" Text="eng" Width="68" VerticalContentAlignment="Center"
                  ToolTip="eng for English, ita for Italian, or eng+ita" Margin="0,0,8,0"/>
-        <Button x:Name="Scan" Content="Read text" Style="{StaticResource Action}"
+        <Button x:Name="Scan" Content="Read text"
                 IsEnabled="False" Click="ScanClick"/>
-        <Button x:Name="CancelScan" Content="Cancel scan" Style="{StaticResource Action}"
+        <Button x:Name="CancelScan" Content="Cancel scan"
                 IsEnabled="False" Click="CancelScanClick"/>
         <Button Content="Close" IsCancel="True" Padding="10,5"/>
       </StackPanel>

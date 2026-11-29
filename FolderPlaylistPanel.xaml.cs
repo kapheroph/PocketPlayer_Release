@@ -48,6 +48,10 @@ internal sealed partial class FolderPlaylistPanel : UserControl
         this.togglePlayback = togglePlayback;
         this.stopPlayback = stopPlayback;
         InitializeComponent();
+        ToolbarIcons.Set(PreviousButton, ToolbarIcons.SkipBack, "Previous file");
+        ToolbarIcons.Set(NextButton, ToolbarIcons.SkipForward, "Next file");
+        ToolbarIcons.Set(StopButton, ToolbarIcons.Square, "Stop", "Stop and return to the start");
+        RefreshTransport();
     }
 
     internal void SetDetached(bool detached) => DockButton.Content = detached ? "Attach" : "Detach";
@@ -88,7 +92,9 @@ internal sealed partial class FolderPlaylistPanel : UserControl
         int index = NavigationIndex;
         PreviousButton.IsEnabled = index > 0;
         NextButton.IsEnabled = index >= 0 && index + 1 < entries.Length;
-        PlaybackButton.Content = playbackReady && playing ? "Pause" : "Play";
+        bool canPause = playbackReady && playing;
+        ToolbarIcons.Set(PlaybackButton, canPause ? ToolbarIcons.Pause : ToolbarIcons.Play,
+            canPause ? "Pause" : "Play");
         PlaybackButton.IsEnabled = playbackReady || Items.SelectedItem is Entry;
         StopButton.IsEnabled = playbackReady;
     }
@@ -110,8 +116,13 @@ internal sealed partial class FolderPlaylistPanel : UserControl
         e.Handled = true;
     }
 
-    private async void OpenFolderClick(object sender, RoutedEventArgs e)
+    private async void OpenFolderClick(object sender, RoutedEventArgs e) => await ChooseFolderAsync();
+
+    internal async Task ChooseFolderAsync()
     {
+        if (closed || !ChooseFolder.IsEnabled)
+            return;
+
         var picker = new OpenFolderDialog { Title = "Open a folder as a playlist", InitialDirectory = folder ?? "" };
         if (picker.ShowDialog(Window.GetWindow(this)) != true)
             return;

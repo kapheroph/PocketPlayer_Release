@@ -20,12 +20,22 @@ The player bundles LibVLC. Use the following tools for the features you need.
 
 ## Play and inspect a file
 
+On the start screen, choose **Open file** or **Open folder**, or drop media onto the player. Elapsed time and duration appear at the edges of the timeline. Open **Tools** on the playback bar for annotations, exports, analysis, and paused-video cover.
+
 1. Click **Open**, press **Ctrl+O**, or drop a file onto the window. You can also pass a local path as the first command-line argument.
 2. Click the picture or press **Space** to pause. Click anywhere in the timeline strip or waveform to jump, or drag to move the playhead and seek on release. The hand cursor shows where you can grab the timeline. Hover for a thumbnail preview. Paused buffered spans can display their frames while you drag.
 3. Tap **A** or **D** to pause and step back or forward a frame. The first indexed step may take a moment while ffprobe reads the timestamps. While paused, **Show frame count** can index the file as well.
 4. Use **Ctrl+G** to jump to a timestamp such as `01:23.456`, or **Ctrl+Shift+C** to copy the current timestamp. See the [hotkey reference](hotkeys.md) for the full list.
 
 **Loop** repeats the whole file until you activate a span. **Waveform** shows the first audio track. The app starts at 10% volume by default and can start a file muted if it detects near-full-scale audio or the audio check fails. Use **Unmute** when ready.
+
+Press **Ctrl+K** or choose **Tools → Search commands** to search for actions available in the current player state, such as **Toggle waveform** or **Export span video**. Use the arrow keys and **Enter** to run a result, or **Esc** to close the menu. The list shows each command’s assigned shortcut where available.
+
+PocketPlayer restores the main window and playlist layout on launch. It saves window positions and the playlist’s hidden, docked, or detached state in `%LOCALAPPDATA%\PocketPlayer\window-layout.json` when you close the player. It opens in a regular window or maximized, depending on its last windowed state. The layout file stores no media paths or playback positions.
+
+### Compact player
+
+Press **Ctrl+M** or choose **Tools → Compact player** to keep a smaller, always-on-top window with play, pause, and seek. Choose **Restore player** or press **Ctrl+M** again to return to your previous window and docked playlist layout. Closing while compact saves the regular layout for the next launch.
 
 ### Play files from a folder
 
@@ -47,7 +57,29 @@ Hover over the picture, press **Z**, and scroll to zoom around the pointer. Hold
 2. Left-click a marker or span on the annotation lane to jump to it. Right-click a span to activate and loop it. **Focus span** fits the seek bar and waveform to that range. Press **S** to return to its start.
 3. Step with **A** or **D** to inspect the active span. The status bar can show the current frame within the span and the span's total. At either boundary, the first press stops at the edge. Press the same key again to step out of the loop.
 4. To adjust a boundary, position the playhead and select **Edit span → Set start here** or **Set end here**. Playback and exports stop before the end frame.
-5. Select **Export span** and choose **Video** (MP4), **Contact sheet** (PNG), or **PNG sequence** (ZIP with numbered frames and timestamps). When zoomed, choose a zoomed export to capture the visible crop. **Show in Explorer** selects the last exported file.
+5. Select **Tools → Export span** and choose **Video** (MP4), **Contact sheet** (PNG), or **PNG sequence** (ZIP with numbered frames and timestamps). When zoomed, choose a zoomed export to capture the visible crop. **Show in Explorer** selects the last exported file.
+
+### Upscale a video or span
+
+In **Tools**, choose **Export span** with a saved span active or **Export video** to process the whole clip. **Fast resize** uses Lanczos in FFmpeg. **AI upscale** adds a Real-ESRGAN model picker. The **zoomed area** options process the visible crop.
+
+Both modes offer **1080p**, **2×**, and **4×** output. The 1080p option fits a 1920 × 1080 landscape frame or a 1080 × 1920 portrait frame while keeping its aspect ratio. Use **Light sharpening** for a mild edge boost after resizing. It's off by default.
+
+**General footage** runs the Real-ESRGAN 4× model and resizes to the chosen output. **Animation** uses the faster animation model at 2× or 4×. For AI export, extract the full [Real-ESRGAN Windows ZIP](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip) and select `realesrgan-ncnn-vulkan.exe` when prompted. PocketPlayer saves the selection as `realEsrganPath` in the `settings.json` beside `PocketPlayer.exe`. The value can be an absolute path or a path relative to the player, and supports Windows environment variables such as `%USERPROFILE%`. AI also needs FFprobe and uses temporary disk space for PNG frames. It exports at a constant frame rate based on the source's average rate.
+
+The MP4 includes the first audio track when present. Follow progress in the status bar or choose **Cancel export** to stop. Start with a short span when comparing models.
+
+### Browse nearby frames
+
+Choose **Tools → Frame strip** or search for **Frame strip** with **Ctrl+K**. PocketPlayer pauses and shows up to seven neighbouring frames. Click a thumbnail to return to that frame in the main player. The first opening may take a moment while FFprobe reads the source timestamps.
+
+### Compare an upscale with the original
+
+Pause the original on a frame you want to inspect. Press **Ctrl+Shift+U** or choose **Tools → Compare upscale**, then select the exported video. PocketPlayer reads the start time and crop from new PocketPlayer exports. For older or external exports, enter where the export starts in the original. If the file was exported from a zoomed crop, match that crop in the player before comparing.
+
+Press **A** or **D** to step both versions together, or click **Previous** or **Next**. The first step may take a moment while FFprobe reads the source timestamps. Press **C** to switch versions at the current frame. Stepping and switching preserve the zoom and pan. The view starts from the player’s zoomed area where it overlaps the export. Scroll to zoom, drag to pan, and use **Fit** to see the full comparison area. AI exports from variable-frame-rate footage may show a neighbouring frame because the export is resampled to a constant rate.
+
+Choose **Use this frame** to save a PNG of the selected version or just the part visible at the current zoom. **Read text in visible crop** opens OCR with those pixels already loaded. Choose a language and select **Read text**. **Jump main player here** closes the comparison and seeks the original video to the selected frame’s timestamp.
 
 ### Listen to a quiet part
 
@@ -64,6 +96,7 @@ volume only affects listening. The source file stays untouched.
 1. Download a Windows x64 CPU build from the [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases) and extract the whole ZIP so the executable and its DLLs stay together. Download the multilingual [ggml-small.bin model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin).
 2. In **Listen to span**, choose **Whisper setup** and select `whisper-cli.exe` and the model. PocketPlayer remembers both paths for your Windows account.
 3. Set the audio sliders, then choose **Transcribe** to keep the original language or **Translate to English** for English text. Select the result to copy it. **Stop** cancels the current job.
+4. Click a timestamped line to jump the paused video to its start and hear that line with the applied audio settings. Tick **Loop this line** to repeat it, then use **Stop** to end playback.
 
 Whisper runs locally on the CPU. It uses the selected span and current boost, EQ,
 and limiter settings. PocketPlayer detects the spoken language automatically.

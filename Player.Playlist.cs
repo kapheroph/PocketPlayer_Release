@@ -7,10 +7,22 @@ public partial class Player
     private FolderPlaylistPanel playlistPanel;
     private Window detachedPlaylist;
 
-    private void ShowPlaylistClick(object sender, RoutedEventArgs e)
+    private void ShowPlaylistClick(object sender, RoutedEventArgs e) => OpenPlaylist(toggle: true);
+
+    private async void OpenMediaFolderClick(object sender, RoutedEventArgs e)
+    {
+        OpenPlaylist(toggle: false);
+        if (!closing && playlistPanel != null)
+            await playlistPanel.ChooseFolderAsync();
+    }
+
+    private void OpenPlaylist(bool toggle)
     {
         if (closing)
             return;
+
+        if (compact)
+            ToggleCompact();
 
         if (detachedPlaylist != null)
         {
@@ -29,7 +41,7 @@ public partial class Player
             PlaylistDock.Content = playlistPanel;
         }
 
-        bool hide = PlaylistDock.Visibility == Visibility.Visible;
+        bool hide = toggle && PlaylistDock.Visibility == Visibility.Visible;
         PlaylistDock.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         if (hide)
         {
@@ -57,6 +69,10 @@ public partial class Player
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
         };
         detachedPlaylist = window;
+        UseNativeCaption(window);
+        window.Loaded += (_, _) => RestorePlacement(window, playlistPlacement);
+        window.PreviewKeyDown += HandlePlayerToolKey;
+        window.Closing += (_, _) => playlistPlacement = CapturePlacement(window) ?? playlistPlacement;
         window.Closed += (_, _) =>
         {
             playlistPanel.CancelPreview();
@@ -66,7 +82,10 @@ public partial class Player
             {
                 playlistPanel.SetDetached(false);
                 PlaylistDock.Content = playlistPanel;
-                PlaylistDock.Visibility = Visibility.Visible;
+                if (compact)
+                    dockedBeforeCompact = true;
+                else
+                    PlaylistDock.Visibility = Visibility.Visible;
             }
         };
         window.Show();

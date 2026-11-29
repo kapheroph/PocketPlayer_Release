@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace PocketPlayer;
@@ -91,6 +92,26 @@ internal static class SpanOcr
             }
 
             return readings.OrderByDescending(reading => reading.Confidence).ToArray();
+        }
+        finally
+        {
+            DeleteTemporaryImage(path);
+        }
+    }
+
+    internal static async Task<Reading> ReadFrameAsync(string engine, BitmapSource frame, Rect region,
+        TimeSpan position, string language, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var crop = FrameImage.Crop(frame, region);
+        string path = TemporaryPng();
+        try
+        {
+            double scale = Math.Clamp(900d / crop.PixelWidth, 1, 2);
+            var input = scale == 1 ? crop : new TransformedBitmap(crop, new ScaleTransform(scale, scale));
+            FrameImage.WritePng(input, path);
+            var (text, confidence) = await ReadAsync(engine, path, language, token).ConfigureAwait(false);
+            return new Reading(position, crop, text, confidence);
         }
         finally
         {

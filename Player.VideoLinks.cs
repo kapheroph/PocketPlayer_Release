@@ -53,6 +53,7 @@ public partial class Player
         };
         bool watchLive = false;
         bool showQueue = false;
+        ApplyDialogTheme(dialog);
         accept.Click += (_, _) => dialog.DialogResult = true;
         watch.Click += (_, _) =>
         {
@@ -224,7 +225,11 @@ public partial class Player
         if (closing)
             return;
 
-        downloadQueue ??= new DownloadQueueWindow(Open) { Owner = this };
+        if (downloadQueue == null)
+        {
+            downloadQueue = new DownloadQueueWindow(Open) { Owner = this };
+            ApplyDialogTheme(downloadQueue);
+        }
         downloadQueue.ShowQueue(initialLink);
     }
 

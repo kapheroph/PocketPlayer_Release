@@ -17,7 +17,9 @@ public partial class Player
 
         long position = Math.Clamp(PlayheadMilliseconds(), start, end - 1);
         SetPlaying(false);
-        new SpanOcrWindow(mediaPath, start, end, position, mediaAnalysis.Token) { Owner = this }.ShowDialog();
+        var dialog = new SpanOcrWindow(mediaPath, start, end, position, mediaAnalysis.Token) { Owner = this };
+        ApplyDialogTheme(dialog);
+        dialog.ShowDialog();
         if (!closing)
             VideoOverlay.Focus();
     }

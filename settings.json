@@ -20,5 +20,6 @@
   },
   "useFrameTimestampLookup": true,
   "fallbackFrameRate": 30,
-  "faceModelPath": ""
+  "faceModelPath": "",
+  "realEsrganPath": ""
 }
