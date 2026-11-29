@@ -1,0 +1,80 @@
+<UserControl x:Class="PocketPlayer.FolderPlaylistPanel" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#121A23" Foreground="#F2F5FA" FontFamily="Segoe UI">
+  <Border BorderBrush="#374351" BorderThickness="1,0,0,0" Padding="10">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <DockPanel Margin="0,0,0,8">
+          <Button x:Name="DockButton" DockPanel.Dock="Right" Content="Detach" Click="DockClick"/>
+          <TextBlock Text="Playlist" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+        </DockPanel>
+        <WrapPanel Margin="0,0,0,8">
+          <Button x:Name="ChooseFolder" Content="Open folder…" Click="OpenFolderClick"/>
+          <CheckBox x:Name="Autoplay" Content="Autoplay" Foreground="#F2F5FA" VerticalAlignment="Center"
+                    Margin="2,3,0,3" ToolTip="Start the first file when opening a folder and advance when a file ends"/>
+        </WrapPanel>
+        <TextBlock x:Name="FolderLabel" Text="Choose a folder to list its media files."
+                   Foreground="#CFDCE9" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+        <WrapPanel Margin="0,0,0,5">
+          <Button x:Name="PreviousButton" Content="Previous" Click="PreviousClick" IsEnabled="False"
+                  ToolTip="Play the previous file"/>
+          <Button x:Name="PlaybackButton" Content="Play" Click="PlaybackClick" MinWidth="49" IsEnabled="False"/>
+          <Button x:Name="NextButton" Content="Next" Click="NextClick" IsEnabled="False"
+                  ToolTip="Play the next file"/>
+          <Button x:Name="StopButton" Content="Stop" Click="StopClick" IsEnabled="False"
+                  ToolTip="Pause and return to the start"/>
+        </WrapPanel>
+        <TextBlock x:Name="Current" TextTrimming="CharacterEllipsis" Foreground="#B8FFF2"/>
+        <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#CFDCE9"/>
+      </StackPanel>
+      <ListBox x:Name="Items" Background="#182330" Foreground="#F2F5FA" BorderBrush="#374351"
+               AutomationProperties.Name="Playlist files"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               VirtualizingPanel.VirtualizationMode="Recycling"
+               SelectionChanged="SelectionChanged" MouseDoubleClick="PlayDoubleClick" PreviewKeyDown="PlaylistKeyDown">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="7,5"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                          CornerRadius="4" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="Stretch"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="#25303C"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="#22554C"/>
+                      <Setter Property="Foreground" Value="#B8FFF2"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                      <Setter TargetName="Row" Property="BorderBrush" Value="#64D9C7"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Background="Transparent"
+                       ToolTipService.InitialShowDelay="450" ToolTipService.ShowDuration="20000">
+              <TextBlock.ToolTip>
+                <ToolTip Content="Video preview" Opened="PreviewOpened" Closed="PreviewClosed"
+                         Background="#17212C" Foreground="#F2F5FA" BorderBrush="#46596A" Padding="8"/>
+              </TextBlock.ToolTip>
+            </TextBlock>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+  </Border>
+</UserControl>

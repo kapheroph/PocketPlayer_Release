@@ -1,0 +1,28 @@
+<Window x:Class="PocketPlayer.AnnotationEditor"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Annotations" Width="550" Height="430" MinWidth="500" MinHeight="370"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <DockPanel Margin="12">
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <TextBlock Text="Label" />
+      <TextBox x:Name="LabelInput" Margin="0,3,0,6"/>
+      <StackPanel Orientation="Horizontal">
+        <Label Content="Time / start (sec)" Target="{Binding ElementName=StartInput}"/>
+        <TextBox x:Name="StartInput" Width="72" VerticalContentAlignment="Center"/>
+        <Label Content="End (sec, spans only)" Target="{Binding ElementName=EndInput}"/>
+        <TextBox x:Name="EndInput" Width="72" VerticalContentAlignment="Center"/>
+      </StackPanel>
+      <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,5"/>
+      <WrapPanel>
+        <Button x:Name="MarkerButton" Content="Add marker" Click="AddMarker" Padding="7,4" Margin="0,0,4,0"/>
+        <Button x:Name="SpanButton" Content="Add span" Click="AddSpan" Padding="7,4" Margin="0,0,4,0"/>
+        <Button Content="Update" Click="UpdateItem" Padding="7,4" Margin="0,0,4,0"/>
+        <Button Content="Delete" Click="DeleteItem" Padding="7,4" Margin="0,0,4,0"/>
+        <Button Content="Jump to" Click="Jump" Padding="7,4" Margin="0,0,4,0"/>
+        <Button Content="Close" IsCancel="True" Padding="7,4"/>
+      </WrapPanel>
+    </StackPanel>
+    <ListBox x:Name="Entries" SelectionChanged="SelectItem"/>
+  </DockPanel>
+</Window>

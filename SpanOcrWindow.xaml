@@ -1,0 +1,80 @@
+<Window x:Class="PocketPlayer.SpanOcrWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Read text in span" Width="790" Height="600" MinWidth="560" MinHeight="390"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Window.Resources>
+    <Style x:Key="Action" TargetType="Button">
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="12">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TabControl x:Name="Views">
+      <TabItem Header="Crop">
+        <DockPanel Margin="8">
+          <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Button Content="Lower left" Style="{StaticResource Action}" Click="LowerLeftClick"/>
+            <Button Content="Lower right" Style="{StaticResource Action}" Click="LowerRightClick"/>
+            <Button Content="Upper right" Style="{StaticResource Action}" Click="UpperRightClick"/>
+            <TextBlock Text="Or drag a box on the frame" VerticalAlignment="Center" Margin="6,0,0,0"/>
+          </WrapPanel>
+          <Grid Background="#101318" ClipToBounds="True">
+            <Image x:Name="Frame" Stretch="Uniform"/>
+            <Canvas x:Name="Picker" Background="Transparent" Cursor="Cross" SizeChanged="PickerSizeChanged"
+                    MouseLeftButtonDown="StartSelection" MouseMove="MoveSelection"
+                    MouseLeftButtonUp="EndSelection" LostMouseCapture="SelectionCaptureLost">
+              <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="#64D9C7" StrokeThickness="2"
+                         Fill="#2664D9C7" IsHitTestVisible="False"/>
+            </Canvas>
+          </Grid>
+        </DockPanel>
+      </TabItem>
+      <TabItem x:Name="ResultsTab" Header="Results" IsEnabled="False">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="Results" Margin="8">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                        BorderThickness="0,0,0,1" Padding="0,8">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="220"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Background="#101318" Margin="0,0,10,0">
+                      <Image Source="{Binding Crop}" MaxHeight="142" Stretch="Uniform"/>
+                    </Border>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding Timestamp, StringFormat='Sample at {0}'}" Margin="0,0,0,4"/>
+                      <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                               AutomationProperties.Name="Recognized text" MinHeight="38" MaxHeight="180"
+                               VerticalScrollBarVisibility="Auto" Padding="4"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+    <DockPanel Grid.Row="1" Margin="0,10,0,0">
+      <TextBlock x:Name="Feedback" DockPanel.Dock="Top" MinHeight="20" TextWrapping="Wrap"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Label Content="Language" Target="{Binding ElementName=LanguageCode}" VerticalAlignment="Center"/>
+        <TextBox x:Name="LanguageCode" Text="eng" Width="68" VerticalContentAlignment="Center"
+                 ToolTip="eng for English, ita for Italian, or eng+ita" Margin="0,0,8,0"/>
+        <Button x:Name="Scan" Content="Read text" Style="{StaticResource Action}"
+                IsEnabled="False" Click="ScanClick"/>
+        <Button x:Name="CancelScan" Content="Cancel scan" Style="{StaticResource Action}"
+                IsEnabled="False" Click="CancelScanClick"/>
+        <Button Content="Close" IsCancel="True" Padding="10,5"/>
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</Window>

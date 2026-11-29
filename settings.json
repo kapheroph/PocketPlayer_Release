@@ -1,0 +1,24 @@
+{
+  "fullscreenFadeDelaySeconds": 3,
+  "startupVolumePercent": 10,
+  "exitShortcutClosesPlayer": true,
+  "shortcuts": {
+    "previousFrame": "A",
+    "nextFrame": "D",
+    "playPause": "Space",
+    "mute": "M",
+    "exit": "Escape",
+    "backFiveSeconds": "Left",
+    "forwardFiveSeconds": "Right",
+    "fullscreen": "F",
+    "spanStart": "D1",
+    "spanEnd": "D2",
+    "marker": "Oem3",
+    "zoom": "Z",
+    "jumpToSpanStart": "S",
+    "toggleControls": "H"
+  },
+  "useFrameTimestampLookup": true,
+  "fallbackFrameRate": 30,
+  "faceModelPath": ""
+}
